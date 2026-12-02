@@ -44,8 +44,35 @@ jobs:
           go test ./... >"$RUNNER_TEMP/log" 2>&1 || { echo "go test failed"; exit 1; }
           /bin/bash -n install/install.sh 2>"$RUNNER_TEMP/log" || { echo "bash 3.2 parse failed"; exit 1; }
 
+  test-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Check files out as they are stored.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: ${{ env.SOURCE_REPO }}
+          ref: ${{ env.SOURCE_REF }}
+          ssh-key: ${{ secrets.TOOLS_DEPLOY_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test (output hidden)
+        run: |
+          go vet ./... >"$RUNNER_TEMP/log" 2>&1 || { echo "go vet failed"; exit 1; }
+          go test ./... >"$RUNNER_TEMP/log" 2>&1 || {
+            echo "go test failed"
+            grep -E '^[[:space:]]*--- FAIL: |^FAIL|^panic: test timed out' "$RUNNER_TEMP/log" | awk '{print $1, $2, $3}'
+            exit 1
+          }
+
   release:
-    needs: test-macos
+    needs: [test-macos, test-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -89,5 +116,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "vps-hub-v$VERSION" dist/*.tar.gz dist/checksums.txt \
+          gh release create "vps-hub-v$VERSION" dist/*.tar.gz dist/*.zip dist/checksums.txt \
             --repo "$GITHUB_REPOSITORY" --title "vps-hub $VERSION" --notes "vps-hub $VERSION"
